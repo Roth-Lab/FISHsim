@@ -1,5 +1,6 @@
 import numpy as np
 
+from fishsim.spatial import SpatialHash2D
 from fishsim.cells import EllipsoidCell
 
 
@@ -108,9 +109,12 @@ class ProbedFieldOfView(object):
 
         cell_emitter_count = self.rng.multinomial(num_emitters, p)
     
-        # A list is a mutable object, we collect it at a global scale across all cells' emitters
-        # so that we can use it check each cell's generated coords.
-        accepted_points = []
+        # Using Spatial Hash to check overlapping emitters
+        if self.min_dist > 0:
+            accepted_points = SpatialHash2D(self.min_dist)
+        else:
+            accepted_points = None
+        
         
         for i, cell in enumerate(self.cells):
             emitter_positions = []

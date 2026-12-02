@@ -3,6 +3,8 @@ from scipy.spatial.transform import Rotation
 import numpy as np
 import numpy.linalg as LA
 
+from fishsim.spatial import SpatialHash2D
+
 
 class Ellipsoid(object):
     """Class that represents an ellipsoid.
@@ -146,27 +148,28 @@ class Ellipsoid(object):
                 and boundary_box["z"][0] <= coords[2] < boundary_box["z"][1]
             )
 
-        def is_valid(candidate, accepted_points):
-            if min_dist <= 0:
-                return True
-            cx = int(candidate[0])
-            cy = int(candidate[1])
-            for pt in accepted_points:
-                px = int(pt[0])
-                py = int(pt[1])
-                dist = ((cx - px) ** 2 + (cy - py) ** 2) ** 0.5
-                if dist < min_dist:
-                    return False
-            return True
-
-        # A list is a mutable object, we collect it at a global scale across all cells' emitters
-        # so that we can use it check each cell's generated coords.
-        if accepted_points is None:
-            accepted_points = []
+        # Using Spatial Hash to check overlapping emitters
+        if min_dist > 0 and accepted_points is None:
+            accepted_points = SpatialHash2D(min_dist)
     
         points = []
 
+        # Enforce a max_attempt limit to prevent infinite while loop
+        attempts = 0
+        max_attempts = max(10000, 1000 * int(num_points))
+
         while len(points) < num_points:
+            
+            attempts += 1
+
+            # Raise runtime error if max_attempt limit is reached.
+            if attempts > max_attempts:
+                raise RuntimeError(
+                    f"Unable to generate {num_points} emitters "
+                    f"with min_dist={min_dist}. "
+                    f"Successfully placed {len(points)} emitters."
+                )
+    
             # Compute the coordinates of the points in the form (theta, phi, radial)
             theta = np.random.uniform(0, 2 * np.pi, size=1)
 
@@ -190,10 +193,24 @@ class Ellipsoid(object):
             coords = coords.T + self.center
 
             coords = np.squeeze(coords)
-
-            if is_in_boundary_box(coords) and is_valid(coords, accepted_points):
+                        
+            # Reject candidates outside the FOV
+            if not is_in_boundary_box(coords):
+                continue
+            
+            # Enforce minimum emitter separation if enabled
+            if min_dist > 0:
+                # Reject candidates that violate minimum separation
+                if not accepted_points.is_valid(coords):
+                    continue
+            
+                # Register the valid emitter in the spatial hash
+                accepted_points.add(coords)
                 points.append(coords)
-                accepted_points.append(coords) 
+                
+            elif min_dist <= 0:
+                # Accept emitter without distance constraints
+                points.append(coords)
 
         return np.array(points)
 
