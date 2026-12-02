@@ -5,6 +5,20 @@ from fishsim.cells import EllipsoidCell
 
 
 class FieldOfView(object):
+    """
+    Represent a field of view (FOV) containing multiple simulated cells.
+
+    Individual cells are generated as ellipsoids with varying shapes,
+    sizes, orientations and spatial positions within the specified
+    boundary box.
+
+    Overlapping cells are rejected during initialization, and
+    successfully generated cells are stored in self.cells.
+
+    This class defines the underlying cellular structure without
+    generating RNA emitters, molecular barcodes or fluorescence images.
+    """
+
     def __init__(self, boundary_box, cell_axes_bounds, num_cells, rng):
         self.rng = rng
 
@@ -57,6 +71,24 @@ class FieldOfView(object):
 
 
 class ProbedFieldOfView(object):
+    """
+    Populate an existing FieldOfView with RNA emitters and
+    their corresponding molecular barcodes.
+
+    RNA emitters are allocated across cells based on cell volumes
+    and assigned target identities based on the gene expression
+    distribution specified by the codebook.
+
+    A minimum spatial separation between emitters can optionally
+    be enforced across the entire FOV using spatial hashing.
+
+    Molecular barcodes are assigned to emitters based on their
+    target identities, with optional bit addition and bit dropout.
+
+    This class provides the molecular ground truth for downstream
+    fluorescence image simulation without generating images itself.
+    """
+    
     def __init__(
         self, codebook, fov, num_emitters, rng, bit_add_prob=0, bit_drop_prob=0, min_dist=0, sim_nucleus=True, subpixel=True
     ):
