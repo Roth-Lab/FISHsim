@@ -65,8 +65,26 @@ class EllipsoidCell(Cell):
     def background(self, background_level):
         """Creates a 2D gaussian image based on the cell shape to serve as cellular background
 
+        Although individual cells are initialized with different
+        geometric properties during FOV generation in fov.py,
+        these properties remain unchanged across imaging rounds
+        within the same FOV.
+    
+        This method is not called during FOV initialization.
+        Instead, it is called by BackgroundSimulator.get_img()
+        in simulate.py during image generation.
+
+        To avoid redundant computations across imaging rounds,
+        each cell's background is generated once using a unit
+        background level (1.0). The individual cellular backgrounds
+        are then combined and cached in BackgroundSimulator,
+        where round-specific intensity scaling is performed.
+
         Args:
             background_level (float): the gaussian image will be scaled such that max(img) == background_level
+            
+        Returns:
+            np.ndarray: A 2D cellular background image scaled to the specified background level.
         """
         major, minor, _ = self.shape.projection
 

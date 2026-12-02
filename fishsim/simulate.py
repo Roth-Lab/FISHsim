@@ -49,35 +49,74 @@ class BackgroundSimulator(object):
         self.signal_to_cell_ratio = signal_to_cell_ratio
 
         self.cell_bg_to_global_bg_ratio = [self.rng.uniform(1.15, 2.5) for _ in photon_counts]
+        
+        # Cache the normalized cellular background
+        self.cache_cell_bg_img = None
 
     def get_img(self, fov, img_round):
+        """
+        Generate the background image for a given imaging round.
+    
+        Although individual cells are generated with different shapes,
+        sizes, orientations and positions during FOV initialization,
+        the same set of cells is reused across all imaging rounds
+        within a given FOV.
+    
+        Therefore, the combined cellular background only needs to be
+        generated once using a unit background level (1.0).
+    
+        The combined background is cached and subsequently scaled
+        by the round-specific background level, determined by the
+        photon count and signal-to-cell ratio (SCR).
+    
+        The stochastic global background is generated independently
+        for each bit image and is not cached.
+    
+        Note:
+            Each BackgroundSimulator instance serves a single FOV.
+        """
+
         cell_background_level = np.floor(self.photon_counts[img_round] / self.signal_to_cell_ratio[img_round])
 
-        img = np.zeros(shape=(fov.y_size, fov.x_size))
+        # Generate cellular background only once per FOV
+        if self.cache_cell_bg_img is None:
+            
+            img = np.zeros(shape=(fov.y_size, fov.x_size))
 
-        for cell in fov.cells:
-            cell_bg_img = cell.background(cell_background_level)
-
-            pos = cell.center[:2].astype(int)
-
-            # Determine grid positions for overlay
-            n, m = cell_bg_img.shape
-
-            rl = max(pos[1] - np.floor(n / 2), 0)
-
-            ru = min(pos[1] + n - np.floor(n / 2), fov.y_size)
-
-            cl = max(pos[0] - np.floor(m / 2), 0)
-
-            cu = min(pos[0] + m - np.floor(m / 2), fov.x_size)
-
-            tl = pos[[1, 0]] - np.array([np.floor(n / 2), np.floor(m / 2)])
-
-            rl, ru, cl, cu = int(rl), int(ru), int(cl), int(cu)
-
-            tl = tl.astype(int)
-
-            img[rl:ru, cl:cu] += cell_bg_img[rl - tl[0] : ru - tl[0], cl - tl[1] : cu - tl[1]]
+            # Remark: All the cells in fov.cells are the same. See FieldOfView class in fov.py
+            for cell in fov.cells:
+                # cell.background() generates a Gaussian images and multiplies by "cell_background_level"
+                # So we can replace "cell_background_level" with 1.0 and do the multiplication later.
+                # cell_bg_img = cell.background(cell_background_level)
+                
+                cell_bg_img = cell.background(1.0)
+    
+                pos = cell.center[:2].astype(int)
+    
+                # Determine grid positions for overlay
+                n, m = cell_bg_img.shape
+    
+                rl = max(pos[1] - np.floor(n / 2), 0)
+    
+                ru = min(pos[1] + n - np.floor(n / 2), fov.y_size)
+    
+                cl = max(pos[0] - np.floor(m / 2), 0)
+    
+                cu = min(pos[0] + m - np.floor(m / 2), fov.x_size)
+    
+                tl = pos[[1, 0]] - np.array([np.floor(n / 2), np.floor(m / 2)])
+    
+                rl, ru, cl, cu = int(rl), int(ru), int(cl), int(cu)
+    
+                tl = tl.astype(int)
+    
+                img[rl:ru, cl:cu] += cell_bg_img[rl - tl[0] : ru - tl[0], cl - tl[1] : cu - tl[1]]
+                
+            # Cache the combined cellular background
+            self.cache_cell_bg_img = img
+            
+        # Apply the actual round-specific background intensity
+        img = self.cache_cell_bg_img * cell_background_level
 
         # Add global background
         img += self._get_global_background_img(cell_background_level, fov, img_round)
