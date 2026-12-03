@@ -99,34 +99,68 @@ def make_gaussian_2d(
 
     """
 
-    f = gaussian_2d(std, rot)
+    coeff, inv_V, f = gaussian_2d(std, rot)
     x = np.linspace(-math.floor(shape[0] / 2), math.floor(shape[0] / 2), shape[0])
     y = np.linspace(-math.floor(shape[1] / 2), math.floor(shape[1] / 2), shape[1])
     c, r = np.meshgrid(x, y)  # changed mappings: x -> cols, y -> rows
 
     R = np.array([[np.cos(rot), -np.sin(rot)], [np.sin(rot), np.cos(rot)]])
+    
+    # Evaluate a quadratic form across all pixels
+    def quadratic_form(V):
+        return (
+            V[0, 0] * r**2
+            + (V[0, 1] + V[1, 0]) * r * c
+            + V[1, 1] * c**2
+        )
+
+    # Construct the inner ellipse
     if inner_extent is not None:
         inner_axes = np.array(std) * inner_extent
         inner_V = np.diag(1 / inner_axes**2)  # ellipse matrix w/o rotation
         inner_V = R @ inner_V @ R.T  # ellipse matrix w/ rotation applied
         inner_floor = f(R @ np.array([std[0] * inner_extent, 0])) * 0.4
 
+    # Construct the outer ellipse
     if outer_extent is not None:
         outer_axes = np.array(std) * outer_extent
         outer_V = np.diag(1 / outer_axes**2)  # ellipse matrix w/o rotation
         outer_V = R @ outer_V @ R.T  # ellipse matrix w/ rotation applied
 
+
+    # Generate Gaussian intensities for all pixels
+    img = coeff * np.exp(
+        -0.5 * quadratic_form(inv_V)
+    )
+
+    # Set pixels outside the outer ellipse to zero
+    # Order of outer_extent / inner extent does not matter here, for as long as
+    # inner_extent <= outer_extent
+    if outer_extent is not None:
+        outer_mask = quadratic_form(outer_V) > 1
+        img[outer_mask] = 0
+
+    # Set pixels inside the inner ellipse to inner_floor
+    if inner_extent is not None:
+        inner_mask = quadratic_form(inner_V) <= 1
+        img[inner_mask] = inner_floor
+
+    """
     img = np.zeros(shape)
 
     for i in range(shape[0]):
         for j in range(shape[1]):
             x = np.array([r[i, j], c[i, j]])
+            
             if inner_extent is not None and x @ inner_V @ x.T <= 1:
                 img[i, j] = inner_floor
                 continue
+            
             if outer_extent is not None and x @ outer_V @ x.T > 1:
                 continue
+            
             img[i, j] = f(x)
+    """
 
     # Smooth the image remove sharp transitions
     if inner_extent is not None or outer_extent is not None:
@@ -135,14 +169,23 @@ def make_gaussian_2d(
     return img
 
 
-def gaussian_2d(std: list, rot: float) -> Callable[[np.ndarray], float]:
-    """Creates a 2D gaussian fucntion
+def gaussian_2d(std: list, rot: float) -> tuple[float, np.ndarray, Callable[[np.ndarray], float]]:
+    """Create a 2D Gaussian function and return its precomputed 
+    normalization coefficient and inverse covariance matrix.
+
     Args:
         std (list): standard deviations of the gaussian [sigma_1, sigma_2]
         rot (float): rotation angle in radians
 
     Returns:
-        2D gaussian function
+        coeff (float): Gaussian normalization coefficient.
+        inv_V (np.ndarray): Inverse of the rotated covariance matrix.
+        f (Callable): 2D Gaussian function that evaluates the Gaussian intensity 
+        at a given spatial coordinate.
+        
+    The coefficient and inverse covariance matrix are also returned
+    to support vectorized Gaussian image generation in
+    make_gaussian_2d() without redundant matrix calculations.
     """
     V = np.diag(np.array(std) ** 2)  # covariance matrix w/o rotation
     R = np.array([[np.cos(rot), -np.sin(rot)], [np.sin(rot), np.cos(rot)]])
@@ -151,7 +194,7 @@ def gaussian_2d(std: list, rot: float) -> Callable[[np.ndarray], float]:
     det_V, inv_V = LA.det(V), LA.inv(V)  # precalculating for performance
     coeff = 1 / (np.sqrt((2 * np.pi) ** 2) * det_V)
 
-    return lambda x: coeff * np.exp(-0.5 * (x.T @ inv_V @ x))
+    return coeff, inv_V, lambda x: coeff * np.exp(-0.5 * (x.T @ inv_V @ x))
 
 
 def glob_background(shape: tuple, sampling_prob: float, bg_lvl: float) -> np.ndarray:
