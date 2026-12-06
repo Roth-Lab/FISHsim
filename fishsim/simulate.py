@@ -13,6 +13,7 @@ class ImageSimulator(object):
         sim_background,
         sim_camera,
         sim_photon,
+        intensity_parameter_mode="round",
     ):
         self.data_org = data_org
 
@@ -21,18 +22,22 @@ class ImageSimulator(object):
         self.sim_camera = sim_camera
 
         self.sim_photon = sim_photon
+        
+        self.intensity_parameter_mode = intensity_parameter_mode
 
     def get_bit_img(self, bit, probed_fov):
         img_round = self.data_org.get_round(bit)
-
-        img = self.sim_background.get_img(probed_fov.fov, img_round)
-
+    
         bit_num = self.data_org.get_bit_number(bit)
-
-        img += self.sim_photon.get_img(bit_num, img_round, probed_fov)
-
+    
+        intensity_idx = bit_num if self.intensity_parameter_mode == "bit" else img_round
+    
+        img = self.sim_background.get_img(probed_fov.fov, intensity_idx)
+    
+        img += self.sim_photon.get_img(bit_num, intensity_idx, probed_fov)
+    
         channel = self.data_org.get_channel(bit)
-
+    
         return self.sim_camera.capture_img(channel, img)
 
 
@@ -53,7 +58,7 @@ class BackgroundSimulator(object):
         # Cache the normalized cellular background
         self.cache_cell_bg_img = None
 
-    def get_img(self, fov, img_round):
+    def get_img(self, fov, intensity_idx):
         """
         Generate the background image for a given imaging round.
     
@@ -76,7 +81,7 @@ class BackgroundSimulator(object):
             Each BackgroundSimulator instance serves a single FOV.
         """
 
-        cell_background_level = np.floor(self.photon_counts[img_round] / self.signal_to_cell_ratio[img_round])
+        cell_background_level = np.floor(self.photon_counts[intensity_idx] / self.signal_to_cell_ratio[intensity_idx])
 
         # Generate cellular background only once per FOV
         if self.cache_cell_bg_img is None:
@@ -119,11 +124,11 @@ class BackgroundSimulator(object):
         img = self.cache_cell_bg_img * cell_background_level
 
         # Add global background
-        img += self._get_global_background_img(cell_background_level, fov, img_round)
+        img += self._get_global_background_img(cell_background_level, fov, intensity_idx)
 
         return img
 
-    def _get_global_background_img(self, cell_background_level, fov, img_round):
+    def _get_global_background_img(self, cell_background_level, fov, intensity_idx):
         # Make the gaussian kernel
         std = [10, 10]
 
@@ -145,7 +150,7 @@ class BackgroundSimulator(object):
         # Convolve the kernel with the background
         background = sparse_convolve2d(background_sparse, kernel)
 
-        background_level = np.floor(cell_background_level / self.cell_bg_to_global_bg_ratio[img_round])
+        background_level = np.floor(cell_background_level / self.cell_bg_to_global_bg_ratio[intensity_idx])
 
         background = background * background_level / (np.mean(background) + 1e-6)  # scale the image
 
@@ -166,7 +171,7 @@ class PhotonSimulator(object):
 
         self.light_dists = self._init_light_dists()
 
-    def get_img(self, bit_num, img_round, probed_fov):
+    def get_img(self, bit_num, intensity_idx, probed_fov):
         x_dim = probed_fov.fov.x_size + self.psf.shape[1] - 1
 
         y_dim = probed_fov.fov.y_size + self.psf.shape[0] - 1
@@ -179,7 +184,9 @@ class PhotonSimulator(object):
 
         on_pos = probed_fov.emitter_positions[idxs][:, [1, 0, 2]]
 
-        on_vals = self.light_dists[img_round].rvs(num_on) / np.max(self.psf)
+        # on_vals = self.light_dists[img_round].rvs(num_on) / np.max(self.psf)
+
+        on_vals = self.light_dists[intensity_idx].rvs(num_on) / np.max(self.psf)
 
         # Conv with psf
         idxs = np.floor(on_pos) + np.array([np.floor(self.psf.shape[1] / 2), np.floor(self.psf.shape[0] / 2), 0])

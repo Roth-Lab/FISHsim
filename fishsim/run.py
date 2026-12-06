@@ -27,6 +27,24 @@ def simulate(codebook_file, config_file, data_org_file, emitter_file, img_file, 
 
     codebook, data_org = _load_codebook_data_org(codebook_file, data_org_file, dist_file=dist_file)
 
+    intensity_parameter_mode = config_sim.get("intensity_parameter_mode", "round")
+
+    if intensity_parameter_mode == "round":
+        num_intensity_params = data_org.num_rounds
+    
+    elif intensity_parameter_mode == "bit":
+        num_intensity_params = data_org.num_bits
+    
+    else:
+        raise ValueError("intensity_parameter_mode must be 'round' or 'bit'")
+    
+    if len(config_sim["photon_counts"]) != num_intensity_params:
+        raise ValueError(f"Expected {num_intensity_params} photon counts")
+    
+    if len(config_sim["signal_to_cell_ratio"]) != num_intensity_params:
+        raise ValueError(f"Expected {num_intensity_params} signal-to-cell ratios")
+    
+    
     psf = load_psf()
 
     boundary_box = _load_boundary_box(config_sim, psf)
@@ -76,7 +94,13 @@ def simulate(codebook_file, config_file, data_org_file, emitter_file, img_file, 
         rng,
     )
 
-    sim = ImageSimulator(data_org, sim_background, sim_camera, sim_photon)
+    sim = ImageSimulator(
+        data_org, 
+        sim_background, 
+        sim_camera, 
+        sim_photon,
+        intensity_parameter_mode=intensity_parameter_mode,
+    )
 
     imgs = []
 
